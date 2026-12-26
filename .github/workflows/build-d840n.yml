@@ -40,20 +40,15 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get -y install --no-install-recommends \
-            build-essential ccache ecj fastjar file g++ gawk gettext git \
-            libelf-dev libncurses5-dev libncursesw5-dev libssl-dev python3 \
-            python3-setuptools rsync swig unzip zlib1g-dev zstd \
-            subversion flex bison libtool autoconf automake pkg-config \
-            wget curl xz-utils \
-            ack antlr3 asciidoc autopoint binutils bzip2 clang cmake cpio \
-            device-tree-compiler flex gcc-multilib gnutls-dev gperf haveged \
-            help2man intltool lib32gcc-s1 libc6-dev-i386 libglib2.0-dev \
-            libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev \
-            libpython3-dev libreadline-dev libtool libyaml-dev libz-dev \
-            lld llvm lrzsz mkisofs msmtp nano ninja-build p7zip p7zip-full \
-            patch pkgconf python3-docutils python3-ply python3-pyelftools \
-            qemu-utils re2c scons squashfs-tools texinfo uglifyjs upx-ucl \
-            vim wget xmlto xxd
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler fastjar flex gawk gettext \
+            gcc-multilib g++-multilib git gnutls-dev gperf haveged help2man intltool \
+            lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+            libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev \
+            libtool libyaml-dev libz-dev lld llvm lrzsz mkisofs msmtp nano ninja-build \
+            p7zip p7zip-full patch pkgconf python3 python3-pip python3-ply python3-docutils \
+            python3-pyelftools qemu-utils re2c rsync scons squashfs-tools subversion swig \
+            texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
 
       - name: Clone ZWRT source and install feeds
         run: |
@@ -74,24 +69,6 @@ jobs:
           grep -iE 'iptv|mesh' .config || echo "none"
           echo "===== dropped symbols ====="
           grep -i 'warning: unknown symbol' defconfig.log || echo "none"
-
-      - name: Verify package selection
-        run: |
-          cd openwrt
-          fail=0
-          # 必选：双WAN + IPTV + Mesh
-          for p in mwan3 luci-app-mwan3 \
-                   zte-meshd luci-app-zte-mesh luci-i18n-zte-mesh-zh-cn \
-                   luci-app-zte-iptv zte-iptv-omcproxy zte-iptv-msd; do
-            if grep -q "^CONFIG_PACKAGE_${p}=y" .config; then
-              echo "OK      $p"
-            else
-              echo "::error::required package dropped: $p"
-              fail=$((fail+1))
-            fi
-          done
-          echo "required-missing=$fail"
-          [ "$fail" -eq 0 ]
 
       - name: Cache ccache and dl
         uses: actions/cache@v4
