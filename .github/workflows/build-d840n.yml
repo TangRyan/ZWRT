@@ -16,7 +16,7 @@ jobs:
   build:
     runs-on: ubuntu-22.04
     permissions:
-      contents: write
+      contents: read
 
     steps:
       - name: Checkout repository
@@ -86,21 +86,6 @@ jobs:
           name: zwrt-sk-d840n-firmware
           path: artifacts/*
           retention-days: 7
-
-      - name: Create Release
-        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: zwrt-d840n-${{ github.run_number }}
-          name: ZWRT SK-D840N ${{ github.run_number }}
-          body: |
-            自动构建 SK-D840N 固件
-            Commit: ${{ github.sha }}
-          files: artifacts/*
-          draft: false
-          prerelease: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload build log (on failure)
         if: failure()
