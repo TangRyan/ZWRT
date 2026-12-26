@@ -60,7 +60,7 @@ CONFIG_PACKAGE_luci-app-zte-pon=y
 CONFIG_PACKAGE_stunpunch=y
 CONFIG_PACKAGE_luci-app-stunpunch=y
 
-# ---- Mesh 组网 ----
+# ---- Mesh 组网（完整） ----
 CONFIG_PACKAGE_zte-meshd=y
 CONFIG_PACKAGE_luci-app-zte-mesh=y
 CONFIG_PACKAGE_luci-i18n-zte-mesh-zh-cn=y
