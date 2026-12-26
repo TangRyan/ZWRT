@@ -65,8 +65,8 @@ jobs:
           make defconfig 2>&1 | tee defconfig.log
           echo "===== target check ====="
           grep -E '^CONFIG_TARGET_zte(_zx279133)?=|^CONFIG_TARGET_zte_zx279133_DEVICE_skyworth_sk-d840n=' .config
-          echo "===== IPTV / Mesh check ====="
-          grep -iE 'iptv|mesh' .config || echo "none"
+          echo "===== IPTV check ====="
+          grep -iE 'iptv' .config || echo "none"
           echo "===== dropped symbols ====="
           grep -i 'warning: unknown symbol' defconfig.log || echo "none"
 
@@ -87,6 +87,7 @@ jobs:
 
       - name: Build firmware
         run: |
+          set -o pipefail
           cd openwrt
           export CCACHE_DIR=$HOME/.ccache
           make -j$(nproc) V=s 2>&1 | tee build.log
@@ -99,13 +100,19 @@ jobs:
 
       - name: Collect artifacts
         run: |
+          set -e
           mkdir -p artifacts
+          # 必须找到真实镜像
           find openwrt/bin/targets/zte/zx279133 -type f \
-            \( -name '*sysupgrade*' -o -name '*initramfs*' -o -name '*.bin' -o -name '*.img' -o -name '*.tar' -o -name '*.itb' -o -name '*.manifest' -o -name 'sha256sums' -o -name 'profiles.json' \) \
-            -exec cp -n {} artifacts/ \;
+            \( -name '*sysupgrade*' -o -name '*initramfs*' -o -name '*.bin' -o -name '*.img' -o -name '*.itb' \) \
+            -exec cp -v {} artifacts/ \;
           cp -v openwrt/.config artifacts/config.built
           ls -lh artifacts
-          test -n "$(ls -A artifacts)" || { echo "::error::no image produced"; exit 1; }
+          # 如果 artifacts 里没有大于 1MB 的文件，判定为失败
+          if ! find artifacts -type f -size +1M | grep -q .; then
+            echo "::error::No real firmware image (>1M) produced!"
+            exit 1
+          fi
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
