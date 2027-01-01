@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       config_file:
-        description: 'Config file name'
+        description: "Config file name"
         required: false
-        default: 'g7615a.config'
+        default: "g7615a.config"
   push:
     paths:
-      - 'g7615a.config'
-      - '.github/workflows/G7615A.yml'
+      - "g7615a.config"
+      - ".github/workflows/G7615A.yml"
 
 permissions:
   contents: write
@@ -27,7 +27,7 @@ jobs:
     name: Build G7615A
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -60,7 +60,7 @@ jobs:
           sudo apt-get install -y \
             build-essential ccache ecj fastjar file g++ gawk gettext git \
             java-propose-classpath libelf-dev libncurses5-dev libncursesw5-dev \
-            libssl-dev python3 python3-distutils python3-setuptools python3-dev \
+            libssl-dev python3 python3-setuptools python3-dev \
             rsync subversion swig time unzip zlib1g-dev xsltproc wget curl
 
       - name: Clone ZWRT source
