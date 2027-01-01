@@ -8,7 +8,6 @@ on:
         required: false
         default: 'true'
   push:
-   branches: [ master ] 
     paths:
       - '.config.seed'
       - '.github/workflows/build-d840n.yml'
@@ -17,7 +16,7 @@ jobs:
   build:
     runs-on: ubuntu-22.04
     permissions:
-      contents: write
+      contents: read
 
     steps:
       - name: Checkout repository
@@ -76,32 +75,25 @@ jobs:
       - name: Collect artifacts
         run: |
           mkdir -p artifacts
+          # 获取每次构建递增的编号
+          RUN_NUM=${{ github.run_number }}
           find bin/targets/zte/zx279133 -type f \
             \( -name '*sysupgrade*' -o -name '*initramfs*' -o -name '*.bin' -o -name '*.img' -o -name '*.tar' -o -name '*.itb' -o -name '*.manifest' -o -name 'sha256sums' \) \
-            -exec cp -n {} artifacts/ \;
+            -exec sh -c '
+              for file do
+                filename=$(basename "$file")
+                # 去掉原文件名中可能自带的旧版本标识，并在前面加上 zwrt-sk-d840n-编号
+                cp "$file" "artifacts/zwrt-sk-d840n-${RUN_NUM}-${filename}"
+              done
+            ' _ {} \;
           ls -lh artifacts
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: zwrt-sk-d840n-firmware
+          name: zwrt-sk-d840n-${{ github.run_number }}
           path: artifacts/*
           retention-days: 7
-
-      - name: Create Release
-        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: zwrt-d840n-${{ github.run_number }}
-          name: ZWRT SK-D840N ${{ github.run_number }}
-          body: |
-            自动构建 SK-D840N 固件
-            Commit: ${{ github.sha }}
-          files: artifacts/*
-          draft: false
-          prerelease: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload build log (on failure)
         if: failure()
