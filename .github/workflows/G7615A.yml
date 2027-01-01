@@ -18,7 +18,7 @@ permissions:
 env:
   CONFIG_FILE: g7615a.config
   REPO_URL: https://github.com/fxfall/ZWRT
-  REPO_BRANCH: next
+  REPO_BRANCH: master
 
 jobs:
   build:
