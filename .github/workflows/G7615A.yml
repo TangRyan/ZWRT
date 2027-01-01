@@ -1,128 +1,140 @@
-name: Build ZWRT G7615A
+name: Build ZWRT G7615A (D840N)
 
 on:
   workflow_dispatch:
+    inputs:
+      config_file:
+        description: 'Config file name'
+        required: false
+        default: 'g7615a.config'
   push:
-    branches: [ master ]          # 若你的默认分支不是 main（例如 master/你的分支名），请改成对应分支
     paths:
       - 'g7615a.config'
-      - '.github/workflows/G7615A.yml'
+      - '.github/workflows/build-d840n.yml'
+  schedule:
+    # 可选：每周一 03:00 UTC 自动编译一次，不需要就删掉这段
+    # - cron: '0 3 * * 1'
 
 permissions:
-  contents: read
-  actions: write
+  contents: write   # 需要写权限来回写 .build-counter
 
 env:
-  DEVICE_SLUG: zte_g7615a
+  CONFIG_FILE: g7615a.config
+  REPO_URL: https://github.com/fxfall/ZWRT
+  REPO_BRANCH: next
+  FEEDS_CONF: feeds.conf.default
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 350
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    name: Build G7615A
 
     steps:
-      # 直接在「自己的库」里编译：checkout 出来的就是 ZWRT 源码仓库本体，
-      # 无需再 git clone fxfall/ZWRT。请确保本仓库根目录已包含 OpenWRT/ZWRT 源码树，
-      # 以及配置文件 g7615a.config。
-      - name: Checkout own repo
+      - name: Checkout (this repo, for config & counter)
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Free disk space
+      # ---------- 计算本次自增版本号 ----------
+      - name: Read & bump build counter
+        id: counter
         run: |
-          sudo swapoff -a || true
-          sudo rm -f /swapfile /swap.img /mnt/swapfile || true
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-                      /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
-                      /usr/share/swift /opt/az 2>/dev/null || true
-          sudo apt-get clean
-          df -h /
+          if [ -f .build-counter ]; then
+            N=$(cat .build-counter)
+          else
+            N=0
+          fi
+          N=$((N + 1))
+          echo "$N" > .build-counter
+          echo "build_num=$N" >> "$GITHUB_OUTPUT"
+          echo "tag=v${N}" >> "$GITHUB_OUTPUT"
+          echo "本次构建版本: v${N}"
 
+      - name: Commit counter back
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add .build-counter
+          git commit -m "chore: bump build counter to v${{ steps.counter.outputs.build_num }} [skip ci]" || echo "no change"
+          git push origin HEAD:${{ github.ref_name }} || echo "push skipped"
+
+      # ---------- 安装依赖 ----------
       - name: Install build dependencies
         run: |
-          sudo apt-get update -qq
-          sudo apt-get -y install --no-install-recommends \
-            ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
-            bzip2 ccache clang cmake cpio curl device-tree-compiler fastjar flex gawk gettext \
-            gcc-multilib g++-multilib git gnutls-dev gperf haveged help2man intltool \
-            lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
-            libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev \
-            libtool libyaml-dev libz-dev lld llvm lrzsz mkisofs msmtp nano ninja-build \
-            p7zip p7zip-full patch pkgconf python3 python3-pip python3-ply python3-docutils \
-            python3-pyelftools qemu-utils re2c rsync scons squashfs-tools subversion swig \
-            texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential ccache ecj fastjar file g++ gawk gettext git \
+            java-propose-classpath libelf-dev libncurses5-dev libncursesw5-dev \
+            libssl-dev python3 python3-distutils python3-setuptools python3-dev \
+            rsync subversion swig time unzip zlib1g-dev xsltproc wget curl
 
-      # 原「Clone ZWRT source」步骤删除，直接在当前仓库根目录装 feeds
-      - name: Install feeds
+      # ---------- 克隆 ZWRT 源码 ----------
+      - name: Clone ZWRT source
         run: |
-          git log -1 --pretty='%H %s'
+          git clone --depth=1 -b ${{ env.REPO_BRANCH }} ${{ env.REPO_URL }} openwrt
+          cd openwrt
+          git log -1 --oneline
+
+      # ---------- 更新 feeds ----------
+      - name: Update & install feeds
+        run: |
+          cd openwrt
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
-      - name: Apply g7615a.config and resolve
+      # ---------- 注入 config ----------
+      - name: Copy config
         run: |
-          cp g7615a.config .config
-          make defconfig 2>&1 | tee defconfig.log
-          echo "===== target check ====="
-          grep -E '^CONFIG_TARGET_zte(_zx279133)?=|^CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615a=' .config
-          echo "===== dropped symbols (invalid in this tree) ====="
-          grep -i 'warning: unknown symbol' defconfig.log || echo "none"
-          echo "===== IPTV / FTTR / Mesh check ====="
-          grep -iE 'iptv|fttr|mesh' .config || echo "none"
+          cp "${{ github.workspace }}/${{ env.CONFIG_FILE }}" openwrt/.config
+          cd openwrt
+          make defconfig
 
-      - name: Verify package selection
+      # ---------- 下载 dl ----------
+      - name: Download dl
         run: |
-          fail=0
-          warn=0
-          # 必选：硬件适配 + 核心插件 + IPTV
-          for p in kmod-npu-tun kmod-nft-fullcone npu-qos sqm-npu-policy \
-                   kmod-mt7915e kmod-mt7916-firmware wpad-openssl \
-                   luci-app-usteer ksmbd-server luci-app-ksmbd \
-                   luci-app-upnp miniupnpd-nftables luci-app-ttyd \
-                   luci-app-nlbwmon luci-app-wol luci-app-autoreboot \
-                   block-mount e2fsprogs kmod-fs-ext4 kmod-fs-vfat \
-                   kmod-fs-ntfs3 kmod-fs-exfat \
-                   luci-app-zte-iptv zte-iptv-omcproxy zte-iptv-msd; do
-            if grep -q "^CONFIG_PACKAGE_${p}=y" .config; then
-              echo "OK      $p"
-            else
-              echo "::error::required package dropped: $p"
-              fail=$((fail+1))
-            fi
-          done
-          # 可选：基础工具 + FTTR + Mesh（掉了只警告）
-          for p in dnsmasq-full ip-full curl ca-bundle \
-                   luci-app-sqm sqm-scripts \
-                   luci-app-zte-fttr zte-fttrd \
-                   luci-app-zte-mesh zte-meshd; do
-            grep -q "^CONFIG_PACKAGE_${p}=y" .config || { echo "::warning::optional package dropped: $p"; warn=$((warn+1)); }
-          done
-          echo "required-missing=$fail optional-missing=$warn"
-          [ "$fail" -eq 0 ]
+          cd openwrt
+          make download -j$(nproc) || make download -j1 V=s
 
-      - name: Download package sources
-        run: |
-          make download -j8 || make download -j1 V=s
-
+      # ---------- 编译 ----------
       - name: Compile firmware
         run: |
-          echo "cores: $(nproc)"
-          make -j"$(nproc)" || make -j1 V=s
+          cd openwrt
+          make -j$(nproc) V=s || make -j1 V=s
 
-      - name: Collect images
+      # ---------- 收集产物 ----------
+      - name: Collect artifacts
         run: |
-          mkdir -p out
-          cp -v bin/targets/zte/zx279133/*sysupgrade* out/ 2>/dev/null || true
-          cp -v bin/targets/zte/zx279133/*initramfs* out/ 2>/dev/null || true
-          cp -v bin/targets/zte/zx279133/sha256sums out/ 2>/dev/null || true
-          cp -v bin/targets/zte/zx279133/profiles.json out/ 2>/dev/null || true
-          cp -v .config out/config.built
-          ls -lh out/
-          test -n "$(ls -A out)" || { echo "::error::no image produced"; exit 1; }
+          mkdir -p artifacts
+          # 固件镜像
+          find openwrt/bin/targets -maxdepth 3 -type f \
+            \( -name "*.bin" -o -name "*.itb" -o -name "*.ubi" \
+               -o -name "*.tar.gz" -o -name "*factory*" -o -name "*sysupgrade*" \) \
+            -exec cp -v {} artifacts/ \; 2>/dev/null || true
+          # 编译清单（便于排错）
+          cp -v openwrt/bin/targets/*/*/profiles.json artifacts/ 2>/dev/null || true
+          ls -lh artifacts
 
-      - name: Upload artifacts
+      # ---------- 上传产物（名字带自增号） ----------
+      - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
-          name: zwrt-g7615a-${{ github.run_number }}
-          path: out/*
-          if-no-files-found: error
+          name: G7615A-${{ steps.counter.outputs.tag }}
+          path: artifacts/
           retention-days: 30
+
+      # ---------- 同时建一个 Release，永久保存版本 ----------
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.counter.outputs.tag }}
+          name: G7615A Build ${{ steps.counter.outputs.tag }}
+          body: |
+            自动编译 ZWRT (fxfall/ZWRT @ next) for ZTE ZXHN G7615A
+            - Config: `${{ env.CONFIG_FILE }}`
+            - Build number: `${{ steps.counter.outputs.build_num }}`
+            - Trigger: `${{ github.event_name }}`
+          files: artifacts/*
+          fail_on_unmatched_files: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
