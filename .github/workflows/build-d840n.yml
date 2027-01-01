@@ -8,6 +8,7 @@ on:
         required: false
         default: 'true'
   push:
+   branches: [ master ] 
     paths:
       - '.config.seed'
       - '.github/workflows/build-d840n.yml'
