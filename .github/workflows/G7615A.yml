@@ -1,4 +1,4 @@
-name: Build ZWRT G7615A (D840N)
+name: ZWRT G7615A (D840N) Build
 
 on:
   workflow_dispatch:
@@ -10,19 +10,15 @@ on:
   push:
     paths:
       - 'g7615a.config'
-      - '.github/workflows/build-d840n.yml'
-  schedule:
-    # 可选：每周一 03:00 UTC 自动编译一次，不需要就删掉这段
-    # - cron: '0 3 * * 1'
+      - '.github/workflows/G7615A.yml'
 
 permissions:
-  contents: write   # 需要写权限来回写 .build-counter
+  contents: write
 
 env:
   CONFIG_FILE: g7615a.config
   REPO_URL: https://github.com/fxfall/ZWRT
   REPO_BRANCH: next
-  FEEDS_CONF: feeds.conf.default
 
 jobs:
   build:
@@ -31,13 +27,12 @@ jobs:
     name: Build G7615A
 
     steps:
-      - name: Checkout (this repo, for config & counter)
+      - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      # ---------- 计算本次自增版本号 ----------
-      - name: Read & bump build counter
+      - name: Read and bump build counter
         id: counter
         run: |
           if [ -f .build-counter ]; then
@@ -49,17 +44,16 @@ jobs:
           echo "$N" > .build-counter
           echo "build_num=$N" >> "$GITHUB_OUTPUT"
           echo "tag=v${N}" >> "$GITHUB_OUTPUT"
-          echo "本次构建版本: v${N}"
+          echo "Build tag: v${N}"
 
       - name: Commit counter back
         run: |
-          git config user.name  "github-actions[bot]"
+          git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add .build-counter
           git commit -m "chore: bump build counter to v${{ steps.counter.outputs.build_num }} [skip ci]" || echo "no change"
           git push origin HEAD:${{ github.ref_name }} || echo "push skipped"
 
-      # ---------- 安装依赖 ----------
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -69,68 +63,58 @@ jobs:
             libssl-dev python3 python3-distutils python3-setuptools python3-dev \
             rsync subversion swig time unzip zlib1g-dev xsltproc wget curl
 
-      # ---------- 克隆 ZWRT 源码 ----------
       - name: Clone ZWRT source
         run: |
           git clone --depth=1 -b ${{ env.REPO_BRANCH }} ${{ env.REPO_URL }} openwrt
           cd openwrt
           git log -1 --oneline
 
-      # ---------- 更新 feeds ----------
-      - name: Update & install feeds
+      - name: Update and install feeds
         run: |
           cd openwrt
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
-      # ---------- 注入 config ----------
       - name: Copy config
         run: |
           cp "${{ github.workspace }}/${{ env.CONFIG_FILE }}" openwrt/.config
           cd openwrt
           make defconfig
 
-      # ---------- 下载 dl ----------
       - name: Download dl
         run: |
           cd openwrt
           make download -j$(nproc) || make download -j1 V=s
 
-      # ---------- 编译 ----------
       - name: Compile firmware
         run: |
           cd openwrt
           make -j$(nproc) V=s || make -j1 V=s
 
-      # ---------- 收集产物 ----------
       - name: Collect artifacts
         run: |
           mkdir -p artifacts
-          # 固件镜像
           find openwrt/bin/targets -maxdepth 3 -type f \
             \( -name "*.bin" -o -name "*.itb" -o -name "*.ubi" \
                -o -name "*.tar.gz" -o -name "*factory*" -o -name "*sysupgrade*" \) \
             -exec cp -v {} artifacts/ \; 2>/dev/null || true
-          # 编译清单（便于排错）
           cp -v openwrt/bin/targets/*/*/profiles.json artifacts/ 2>/dev/null || true
           ls -lh artifacts
 
-      # ---------- 上传产物（名字带自增号） ----------
-      - name: Upload firmware artifact
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: G7615A-${{ steps.counter.outputs.tag }}
           path: artifacts/
           retention-days: 30
 
-      # ---------- 同时建一个 Release，永久保存版本 ----------
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.counter.outputs.tag }}
           name: G7615A Build ${{ steps.counter.outputs.tag }}
           body: |
-            自动编译 ZWRT (fxfall/ZWRT @ next) for ZTE ZXHN G7615A
+            Auto build ZWRT (fxfall/ZWRT @ next) for ZTE ZXHN G7615A
             - Config: `${{ env.CONFIG_FILE }}`
             - Build number: `${{ steps.counter.outputs.build_num }}`
             - Trigger: `${{ github.event_name }}`
